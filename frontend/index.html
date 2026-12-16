@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>file2video</title>
+<style>
+  :root {
+    --bg: #0e1015; --panel: #161922; --panel-2: #1c202b; --line: #2a2f3d;
+    --text: #e8eaf0; --muted: #8b92a5; --accent: #5eead4; --accent-2: #818cf8;
+    --danger: #f87171; --ok: #4ade80;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh; display: flex; justify-content: center; padding: 32px 16px 64px;
+  }
+  #root { width: 100%; max-width: 680px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -.02em; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .tabs { display: flex; gap: 6px; background: var(--panel); padding: 5px; border-radius: 12px; margin-bottom: 18px; border: 1px solid var(--line); }
+  .tab { flex: 1; padding: 9px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+  .tab.active { background: var(--panel-2); color: var(--text); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  .drop {
+    border: 2px dashed var(--line); border-radius: 14px; padding: 44px 20px; text-align: center;
+    cursor: pointer; transition: .15s; background: var(--panel);
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); background: #131d20; }
+  .drop .big { font-size: 17px; font-weight: 600; }
+  .drop .small { color: var(--muted); margin-top: 4px; }
+  .icon { font-size: 34px; margin-bottom: 8px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0 0; }
+  .field { flex: 1; min-width: 160px; }
+  label { display: block; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; }
+  select { width: 100%; padding: 10px 12px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 9px; font: inherit; }
+  .file { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .file .name { font-weight: 600; word-break: break-all; }
+  .file .meta { color: var(--muted); font-size: 13px; }
+  .est { margin-top: 14px; padding: 10px 12px; background: var(--panel-2); border-radius: 9px; color: var(--muted); font-size: 13px; }
+  .est b { color: var(--text); }
+  .btn { padding: 11px 18px; border-radius: 10px; border: 0; font: inherit; font-weight: 700; cursor: pointer; }
+  .btn.primary { background: var(--accent); color: #062a26; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .btn.ghost:hover { color: var(--text); }
+  .actions { display: flex; gap: 10px; margin-top: 18px; }
+  .bar { height: 10px; background: var(--panel-2); border-radius: 99px; overflow: hidden; margin: 12px 0 6px; }
+  .bar > div { height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); transition: width .25s; }
+  .status { color: var(--muted); font-size: 14px; }
+  .err { color: var(--danger); background: #2a1517; border: 1px solid #5b2327; padding: 12px 14px; border-radius: 10px; margin-top: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 14px 0; }
+  .stat { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; }
+  .stat .k { color: var(--muted); font-size: 12px; }
+  .stat .v { font-weight: 700; font-size: 16px; }
+  .preview { width: 100%; border-radius: 10px; border: 1px solid var(--line); image-rendering: pixelated; background: #000; }
+  .cap { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .ok { color: var(--ok); font-weight: 700; }
+  .note { color: var(--muted); font-size: 13px; margin-top: 22px; }
+  code { background: var(--panel-2); padding: 1px 6px; border-radius: 5px; font-size: 13px; }
+</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useRef, useCallback, useEffect } = React;
+
+const RESOLUTIONS = [
+  { label: "320 × 180", w: 320, h: 180 },
+  { label: "640 × 360", w: 640, h: 360 },
+  { label: "1280 × 720 (HD)", w: 1280, h: 720 },
+  { label: "1920 × 1080 (Full HD)", w: 1920, h: 1080 },
+];
+const FPS_OPTIONS = [24, 30, 60];
+
+function fmtBytes(n) {
+  if (n < 1024) return n + " B";
+  const u = ["KB", "MB", "GB", "TB"];
+  let i = -1;
+  do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return n.toFixed(n < 10 ? 2 : 1) + " " + u[i];
+}
+function fmtDur(s) {
+  if (s < 1) return (s * 1000).toFixed(0) + " ms";
+  if (s < 60) return s.toFixed(2) + " s";
+  const m = Math.floor(s / 60);
+  return m + "m " + Math.round(s - m * 60) + "s";
+}
+
+/* One conversion: upload -> poll the job -> result. kind is "encode" or "decode". */
+function useConversion(kind) {
+  const [phase, setPhase] = useState("idle"); // idle | uploading | working | done | error
+  const [pct, setPct] = useState(0);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+  const [jobId, setJobId] = useState(null);
+  const xhr = useRef(null), timer = useRef(null), job = useRef(null);
+
+  const reset = useCallback(() => {
+    if (xhr.current) xhr.current.abort();
+    clearTimeout(timer.current);
+    if (job.current) { fetch("/api/jobs/" + job.current, { method: "DELETE" }).catch(() => {}); job.current = null; }
+    setPhase("idle"); setPct(0); setResult(null); setError(""); setJobId(null);
+  }, []);
+
+  useEffect(() => () => { if (xhr.current) xhr.current.abort(); clearTimeout(timer.current); }, []);
+
+  const fail = (msg) => { setError(msg); setPhase("error"); };
+
+  const poll = (id) => {
+    fetch("/api/jobs/" + id).then(r => r.json()).then(j => {
+      if (j.error && !j.state) return fail(j.error);
+      if (j.state === "running") { setPct(j.progress); timer.current = setTimeout(() => poll(id), 350); }
+      else if (j.state === "done") { setResult(j); setPhase("done"); }
+      else fail(j.error || "Conversion failed.");
+    }).catch(() => fail("Lost contact with the server."));
+  };
+
+  const start = (file, params) => {
+    const form = new FormData();
+    form.append("file", file);
+    Object.entries(params || {}).forEach(([k, v]) => form.append(k, v));
+    const req = new XMLHttpRequest();
+    xhr.current = req;
+    setPhase("uploading"); setPct(0); setError("");
+    req.upload.onprogress = (e) => { if (e.lengthComputable) setPct(e.loaded / e.total); };
+    req.onload = () => {
+      let body = {};
+      try { body = JSON.parse(req.responseText); } catch (_) {}
+      if (req.status !== 200) return fail(body.error || "Upload failed (" + req.status + ").");
+      job.current = body.id; setJobId(body.id);
+      setPhase("working"); setPct(0); poll(body.id);
+    };
+    req.onerror = () => fail("Could not reach the server. Is it running?");
+    req.open("POST", "/api/" + kind);
+    req.send(form);
+  };
+
+  return { phase, pct, result, error, jobId, start, reset };
+}
+
+function DropZone({ onFile, accept, title, hint }) {
+  const [over, setOver] = useState(false);
+  const input = useRef(null);
+  return (
+    <div
+      className={"drop" + (over ? " over" : "")}
+      onClick={() => input.current.click()}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault(); setOver(false);
+        if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]);
+      }}
+    >
+      <div className="icon">⬇️</div>
+      <div className="big">{title}</div>
+      <div className="small">{hint}</div>
+      <input ref={input} type="file" hidden accept={accept}
+        onChange={(e) => { if (e.target.files[0]) onFile(e.target.files[0]); e.target.value = ""; }} />
+    </div>
+  );
+}
+
+function Progress({ phase, pct }) {
+  const label = phase === "uploading" ? "Uploading" : "Converting";
+  return (
+    <div className="card">
+      <div className="status">{label}… {Math.round(pct * 100)}%</div>
+      <div className="bar"><div style={{ width: pct * 100 + "%" }} /></div>
+    </div>
+  );
+}
+
+function Stat({ k, v }) {
+  return <div className="stat"><div className="k">{k}</div><div className="v">{v}</div></div>;
+}
+
+function EncodeTab() {
+  const c = useConversion("encode");
+  const [file, setFile] = useState(null);
+  const [resIdx, setResIdx] = useState(1);
+  const [fps, setFps] = useState(60);
+  const res = RESOLUTIONS[resIdx];
+
+  let est = null;
+  if (file) {
+    const header = 4 + 2 + new TextEncoder().encode(file.name).length + 12;
+    const frameBytes = res.w * res.h * 3;
+    const frames = Math.max(1, Math.ceil((header + file.size) / frameBytes));
+    est = { frames, secs: frames / fps };
+  }
+  const reset = () => { setFile(null); c.reset(); };
+
+  if (c.phase === "uploading" || c.phase === "working") return <Progress phase={c.phase} pct={c.pct} />;
+
+  if (c.phase === "done") {
+    const r = c.result.result;
+    return (
+      <div className="card">
+        <div className="ok">✓ Encoded</div>
+        <div className="stats">
+          <Stat k="Original" v={fmtBytes(r.size)} />
+          <Stat k="Video file" v={fmtBytes(r.out_size)} />
+          <Stat k="Frames" v={r.frames.toLocaleString()} />
+          <Stat k="Duration" v={fmtDur(r.duration)} />
+          <Stat k="Resolution" v={r.width + "×" + r.height} />
+          <Stat k="Frame rate" v={r.fps + " fps"} />
+        </div>
+        {c.result.has_preview && (<>
+          <img className="preview" src={"/api/jobs/" + c.jobId + "/preview.png"} alt="First frame" />
+          <p className="cap">Frame 1 of your video. Every pixel here is 3 bytes of your file (the first few are the header).</p>
+        </>)}
+        <div className="actions">
+          <a className="btn primary" href={"/api/jobs/" + c.jobId + "/download"} style={{ textDecoration: "none" }}>Download {r.download_name}</a>
+          <button className="btn ghost" onClick={reset}>Convert another</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {!file
+        ? <DropZone onFile={setFile} title="Drop any file here" hint="or click to choose · text, images, zips, executables, anything" />
+        : (
+          <div className="card">
+            <div className="file">
+              <div><div className="name">{file.name}</div><div className="meta">{fmtBytes(file.size)}</div></div>
+              <button className="btn ghost" onClick={reset}>Change</button>
+            </div>
+            <div className="row">
+              <div className="field">
+                <label>Resolution</label>
+                <select value={resIdx} onChange={(e) => setResIdx(+e.target.value)}>
+                  {RESOLUTIONS.map((r, i) => <option key={i} value={i}>{r.label}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label>Frame rate</label>
+                <select value={fps} onChange={(e) => setFps(+e.target.value)}>
+                  {FPS_OPTIONS.map((f) => <option key={f} value={f}>{f} fps</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="est">
+              Will produce <b>{est.frames.toLocaleString()}</b> frame{est.frames === 1 ? "" : "s"} ·
+              {" "}<b>{fmtDur(est.secs)}</b> of video at {fps} fps ·
+              {" "}{fmtBytes(res.w * res.h * 3)} per frame
+            </div>
+            <div className="actions">
+              <button className="btn primary" onClick={() => c.start(file, { width: res.w, height: res.h, fps })}>Convert to video</button>
+            </div>
+          </div>
+        )}
+      {c.phase === "error" && <div className="err">{c.error}</div>}
+    </>
+  );
+}
+
+function DecodeTab() {
+  const c = useConversion("decode");
+
+  if (c.phase === "uploading" || c.phase === "working") return <Progress phase={c.phase} pct={c.pct} />;
+
+  if (c.phase === "done") {
+    const r = c.result.result;
+    return (
+      <div className="card">
+        <div className="ok">✓ File recovered, checksum verified</div>
+        <div className="stats">
+          <Stat k="Original name" v={r.name} />
+          <Stat k="Size" v={fmtBytes(r.size)} />
+        </div>
+        <div className="actions">
+          <a className="btn primary" href={"/api/jobs/" + c.jobId + "/download"} style={{ textDecoration: "none" }}>Download {r.download_name}</a>
+          <button className="btn ghost" onClick={c.reset}>Decode another</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <DropZone onFile={(f) => c.start(f, {})} accept="video/*,.mkv"
+        title="Drop a file2video video here" hint="The original file, name and all, comes back out" />
+      {c.phase === "error" && <div className="err">{c.error}</div>}
+    </>
+  );
+}
+
+function App() {
+  const [tab, setTab] = useState("encode");
+  const [cfg, setCfg] = useState(null);
+  useEffect(() => { fetch("/api/config").then(r => r.json()).then(setCfg).catch(() => {}); }, []);
+
+  return (
+    <>
+      <h1>file<span>2</span>video</h1>
+      <p className="sub">Turn any file into a video of pixels, and back again. Every 3 bytes become one RGB pixel.</p>
+      {cfg && !cfg.ffmpeg && <div className="err" style={{ marginBottom: 16 }}>ffmpeg was not found on the server. Install it and restart.</div>}
+      <div className="tabs">
+        <button className={"tab" + (tab === "encode" ? " active" : "")} onClick={() => setTab("encode")}>File → Video</button>
+        <button className={"tab" + (tab === "decode" ? " active" : "")} onClick={() => setTab("decode")}>Video → File</button>
+      </div>
+      {tab === "encode" ? <EncodeTab /> : <DecodeTab />}
+      <p className="note">
+        Videos are stored losslessly (FFV1 in <code>.mkv</code>), so VLC or mpv will play them but browsers won't.
+        Uploading one to a site that re-compresses video (YouTube, social media) destroys the data.
+        {cfg && <> Files up to {cfg.max_upload_mb} MB · results are deleted after {cfg.job_ttl_minutes} min.</>}
+      </p>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
