@@ -1,0 +1,68 @@
+﻿name: Train neural codec (free CPU)
+
+# Manual runs only: repo > Actions > "Train neural codec (free CPU)" > Run workflow.
+# Public repos get free Actions minutes; this job uses CPU runners (no GPU).
+# The checkpoint + report are uploaded as workflow artifacts.
+
+on:
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: "Training epochs"
+        default: "20"
+        required: true
+      patch_size:
+        description: "Patch size, e.g. 128x128"
+        default: "128x128"
+        required: true
+      batch_size:
+        description: "Batch size"
+        default: "8"
+        required: true
+      base_channels:
+        description: "Model base channels"
+        default: "16"
+        required: true
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies (CPU torch)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          python -m pip install -r requirements.txt opencv-python-headless
+
+      - name: Generate pairs and train
+        run: |
+          python tools/run_pipeline.py \
+            --epochs ${{ inputs.epochs }} \
+            --chunk-epochs 5 \
+            --patch-size ${{ inputs.patch_size }} \
+            --batch-size ${{ inputs.batch_size }} \
+            --base-channels ${{ inputs.base_channels }}
+
+      - name: Upload checkpoint and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neural-codec-checkpoint
+          path: |
+            artifacts/*.pt
+            artifacts/training_report.json
+          if-no-files-found: ignore
+          retention-days: 90

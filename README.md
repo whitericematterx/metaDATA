@@ -193,6 +193,46 @@ Pair frames by identical filename stems. Validate on a separate upload
 session; frames from the same video are too similar to estimate real-world
 performance.
 
+## Automated training (local or free cloud)
+
+One command generates real training pairs with the actual encoder, trains the
+restoration network, and evaluates it on a held-out degraded video:
+
+```powershell
+python tools/run_pipeline.py --epochs 20
+```
+
+Training is resumable: re-running continues from `artifacts/last.pt`.
+Individual steps are also runnable on their own:
+
+```powershell
+python tools/make_pairs.py
+python -m neural_codec.train --mode paired --clean-dir real_pairs/clean --distorted-dir real_pairs/distorted --patch-size 128x128 --batch-size 8 --base-channels 16 --output artifacts/best.pt
+python tools/evaluate.py --checkpoint artifacts/last.pt
+```
+
+**Free cloud options (no credit card):**
+
+- **Google Colab (free GPU):** open `notebooks/train_on_colab.ipynb` in
+  Colab and Run all. It clones this repo, installs ffmpeg, trains on a T4
+  GPU, and lets you download the checkpoint zip. Colab sessions are
+  temporary - download the zip (or save to Drive) before the session ends.
+- **Kaggle Notebooks (free GPU):** same idea - create a notebook, attach
+  this repo's `tools/` + `neural_codec/` + `backend/codec.py`, enable a GPU
+  accelerator, and run `tools/run_pipeline.py`. Save a notebook version to
+  keep the output checkpoint.
+- **GitHub Actions (free CPU, public repos):** repo > Actions >
+  "Train neural codec (free CPU)" > Run workflow. Downloads come back as a
+  workflow artifact (`neural-codec-checkpoint`). CPU-only and slower than a
+  GPU, but fully hands-off once started.
+
+Note on terminology: training here is supervised (damaged frame -> true
+bytes, scored by byte error), not reinforcement learning, because ground
+truth pairs are available. Exact byte recovery after a real lossy platform
+round trip is not guaranteed - random payload bytes are mostly destroyed by
+H.264-style compression. The evaluation report quantifies how close the
+model gets.
+
 ## Layout
 
 ```text
