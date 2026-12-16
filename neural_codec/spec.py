@@ -1,11 +1,12 @@
 """Utilities for decoding the existing file2video stream format.
 
-Format assumed from the encoder description:
+Matches ``backend/codec.py`` in the metaDATA repo:
+
     magic       4 bytes   b"F2V1"
-    name_len    uint16    little-endian
-    filename    name_len  bytes, UTF-8
-    payload_len uint64    little-endian
-    crc32       uint32    little-endian, CRC32 of the payload file
+    name_len    uint16    big-endian
+    filename    name_len  bytes, UTF-8 (max 255 bytes)
+    payload_len uint64    big-endian
+    crc32       uint32    big-endian, CRC32 of the payload file
 
 Payload is stored in video order, three bytes per pixel (R, G, B), with
 zero-padding only in the final frame.
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 MAGIC = b"F2V1"
+MAX_NAME_BYTES = 255
 
 PRESET_SIZES: tuple[tuple[int, int], ...] = (
     (320, 180),
@@ -27,8 +29,8 @@ PRESET_SIZES: tuple[tuple[int, int], ...] = (
     (1920, 1080),
 )
 
-_HEADER_PREFIX = struct.Struct("<4sH")
-_HEADER_SUFFIX = struct.Struct("<QI")
+_HEADER_PREFIX = struct.Struct(">4sH")
+_HEADER_SUFFIX = struct.Struct(">QI")
 
 
 @dataclass(frozen=True)
@@ -41,9 +43,12 @@ class File2VideoHeader:
 
 
 def build_header(filename: str, payload_length: int, crc32: int) -> bytes:
+    """Build the header exactly like backend/codec.py does."""
+
     name = Path(filename).name.encode("utf-8")
-    if len(name) > 0xFFFF:
-        raise ValueError("Filename too long for the 2-byte length field")
+    if len(name) > MAX_NAME_BYTES:
+        # Truncate without cutting a multi-byte UTF-8 character in half.
+        name = name[:MAX_NAME_BYTES].decode("utf-8", "ignore").encode("utf-8")
     return (
         _HEADER_PREFIX.pack(MAGIC, len(name))
         + name
@@ -58,6 +63,8 @@ def parse_header(data: bytes | bytearray, offset: int = 0) -> File2VideoHeader:
     magic, name_length = _HEADER_PREFIX.unpack_from(data, offset)
     if magic != MAGIC:
         raise ValueError(f"Bad magic {magic!r}, expected {MAGIC!r}")
+    if name_length > MAX_NAME_BYTES:
+        raise ValueError(f"Filename length {name_length} exceeds {MAX_NAME_BYTES}")
 
     name_start = offset + _HEADER_PREFIX.size
     name_end = name_start + name_length

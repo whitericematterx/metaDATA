@@ -102,6 +102,44 @@ def test_video_round_trip() -> None:
     print("video round trip: PASS")
 
 
+def test_backend_compat() -> None:
+    """Check header compatibility with backend/codec.py when it is present."""
+
+    import sys
+
+    backend_dir = Path(__file__).resolve().parent / "backend"
+    if not (backend_dir / "codec.py").is_file():
+        print("backend/codec.py compatibility: SKIPPED (no backend/ here)")
+        return
+
+    sys.path.insert(0, str(backend_dir))
+    try:
+        import codec  # type: ignore
+
+        payload = b"compat check payload" * 3
+        name = "v2 final (test).bin"
+        payload_crc = zlib.crc32(payload) & 0xFFFFFFFF
+
+        ours = build_header(name, len(payload), payload_crc)
+        theirs = codec.build_header(name, len(payload), payload_crc)
+        assert ours == theirs, "header bytes differ from backend/codec.py"
+
+        parsed = parse_header(theirs + payload)
+        their_name, their_size, their_crc, their_len = codec.parse_header(
+            ours + payload
+        )
+        assert their_name == parsed.filename == name
+        assert their_size == parsed.payload_length == len(payload)
+        assert their_crc == parsed.crc32 == payload_crc
+        assert their_len == parsed.header_length
+
+        long_name = "x" * 300 + ".bin"
+        assert build_header(long_name, 1, 0) == codec.build_header(long_name, 1, 0)
+    finally:
+        sys.path.remove(str(backend_dir))
+    print("backend/codec.py compatibility: PASS")
+
+
 def test_torch_stack() -> None:
     try:
         import torch
@@ -159,6 +197,7 @@ def test_torch_stack() -> None:
 def main() -> None:
     test_format_and_decode()
     test_video_round_trip()
+    test_backend_compat()
     test_torch_stack()
     print("SMOKE TEST PASSED")
 

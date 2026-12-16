@@ -1,0 +1,5 @@
+-r requirements.txt
+opencv-python-headless
+# Windows 10 note: torch 2.14/2.15 fail to load their DLLs (WinError 126) on
+# this machine; torch 2.5.1+cpu was verified. Unpin on newer systems.
+torch==2.5.1
