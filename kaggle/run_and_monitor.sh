@@ -8,7 +8,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-pip install -q kaggle || true
+pip install -q kaggle six || true
 
 KERNEL=$(python3 -c "import json;print(json.load(open('kaggle/kernel-metadata.json'))['id'])")
 echo "Pushing kernel $KERNEL ..."

@@ -27,12 +27,12 @@ def ensure_ffmpeg():
     if shutil.which("ffmpeg"):
         return
     dest = os.path.expanduser("~/ffmpeg_static")
-    if not os.path.exists(dest):
-        run(["curl", "-L", "--fail", "-o", "/tmp/ffmpeg.zip",
-             "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"])
-        run(["bash", "-c", f"mkdir -p /tmp/ffx && tar -xf /tmp/ffmpeg.zip -C /tmp/ffx "
-                            f"&& cp -r /tmp/ffx/ffmpeg-*-essentials_build {dest}"])
-    os.environ["PATH"] = os.path.join(dest, "bin") + os.pathsep + os.environ.get("PATH", "")
+    if not os.path.exists(os.path.join(dest, "ffmpeg")):
+        # Linux static build (the gyan.dev zip is Windows-only).
+        run(["curl", "-L", "--fail", "-o", "/tmp/ffmpeg.tar.xz",
+             "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz"])
+        run(["bash", "-c", f"mkdir -p {dest} && tar -xJf /tmp/ffmpeg.tar.xz -C {dest} --strip-components=1"])
+    os.environ["PATH"] = dest + os.pathsep + os.environ.get("PATH", "")
 
 
 def main():
